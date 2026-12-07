@@ -60,7 +60,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.7.20261207_1306"
+	programVersion = "0.1.8.20261207_1617"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -1659,6 +1659,7 @@ Cookie：<br>
 			}
 			html := `
 <title>账号信息 - ` + username + `</title>
+<a href onclick="return logout();">退出</a> 
 用户名：` + username + `（<a href="?modify=password">修改密码</a>）<br><br>
 	是否允许签到：`
 			if user["enableSign"] == "1" {
@@ -1701,6 +1702,11 @@ Cookie：<br>
 </form>
 <br>
 <script>
+function logout() {
+	document.cookie='user=';
+	location.reload(true);
+	return false;
+}
 function notifyCheck(e) {
 	if (e.workWeiBotKey.value != "") {
 		let tmp = e.workWeiBotKey.value;
@@ -2324,17 +2330,19 @@ func checkUserShowLoginPage(w http.ResponseWriter, r *http.Request) bool {
 			if md5Sum(data.Get("pass")) == pass {
 				t := int(time.Now().Unix() + 24 * 60 * 60)
 				md5 := passHashCookie(data.Get("user"), md5Sum(data.Get("pass")), t)
+				c := "user=" + data.Get("user") + ":" + md5 + "@" + fmt.Sprint(t)
+				header := make(map[string]string)
+				header["Set-Cookie"] = c
 				html = `
 <meta http-equiv="refresh" content="3;URL=` + path + `">
 登录成功
 <script>
 	var expd = new Date();
 	expd.setTime(` + fmt.Sprint(t) + `000);
-	var expires = "expires=" + expd.toGMTString();
-	document.cookie="user=` + data.Get("user") + `:` + md5 + `@` + fmt.Sprint(t) + `; " + expires;
+	document.cookie="` + c + `; expires=" + expd.toGMTString();
 </script>
 `
-				htmlOutput(w, html, 200, nil)
+				htmlOutput(w, html, 200, header)
 				conlog(data.Get("user") + "(" + fmt.Sprint(userid) + ") login Success\n")
 				return false
 			}
