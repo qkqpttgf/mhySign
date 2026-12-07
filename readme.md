@@ -29,3 +29,17 @@
 打开 [方糖Server酱](https://sct.ftqq.com/) ，右上角点登录，微信扫码登录，然后点“Key&API”，复制 SendKey 即可。  
 #### 方糖Server酱3：  
 打开 [方糖Server酱3](https://sc3.ft07.com/) ，右上角点登录，微信扫码登录，然后点“SendKey”，复制 SendKey 即可。  
+  
+## docker运行  
+#### 下载  
+用git clone，或手动下载`mhySign.go`与`Dockerfile`放在一个新目录中  
+#### 构建  
+`docker build -t mhysign .`  
+#### 启动  
+`docker run -d -p 53200:53200 -p 53201:53201 -v /root/.config/mhySign/:/root/.config/mhySign/ --name mhysign mhysign`  
+#### 启动管理网页  
+开启一个10分钟时效的网站  
+`/usr/bin/docker exec mhysign /app/mhySign admin`  
+#### 定时运行签到  
+在宿主机设置crontab，每天6点与18点23分开始（自己修改时间）  
+`23 6/18 * * * /usr/bin/docker exec mhysign /app/mhySign sign`  
