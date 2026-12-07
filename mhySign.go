@@ -60,7 +60,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.6.20261205_1921"
+	programVersion = "0.1.7.20261207_1306"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -1066,7 +1066,7 @@ func saveConfig(table string, key_value map[string]string, id int) error {
 				if key == "password" {
 					value = md5Sum(value)
 				}
-				values += "\"" + value + "\", "
+				values += "'" + value + "', "
 			}
 			keys = keys[0:strings.LastIndex(keys, ",")]
 			values = values[0:strings.LastIndex(values, ",")]
@@ -1079,7 +1079,7 @@ func saveConfig(table string, key_value map[string]string, id int) error {
 				if key == "password" {
 					value = md5Sum(value)
 				}
-				keys += key + "=\"" + value + "\", "
+				keys += key + "='" + value + "', "
 			}
 			keys = keys[0:strings.LastIndex(keys, ",")]
 			sql := "update " + table + " set " + keys + " where id=" + strconv.Itoa(id) + ";"
@@ -1121,7 +1121,7 @@ func findConfig(table string, key string, value string) []int {
 		ids = append(ids, -1)
 		return ids
 	}
-	sql := "select id from " + table + " where " + key + "=\"" + value + "\";"
+	sql := "select id from " + table + " where " + key + "='" + value + "';"
 	id_string, err := sqlite(sql)
 	if err != nil || id_string == "" {
 		ids = append(ids, -1)
@@ -1550,7 +1550,7 @@ Cookie：<br>
 				return
 			}
 			if query.Get("log") == "view" {
-				sql := "select * from log where userID=\"" + fmt.Sprint(userid) + "\" order by signTime desc limit 31;"
+				sql := "select * from log where userID='" + fmt.Sprint(userid) + "' order by signTime desc limit 31;"
 				result_a, _ := sqlite(sql)
 				//fmt.Println(sql, "\n", result_a, "\n", err)
 				html := `<title>签到历史记录</title>
@@ -2129,12 +2129,12 @@ func setSetting(key string, value string) error {
 	}
 	id := findConfig("setting", "label", key)[0]
 	if id < 0 {
-		sql := "insert into setting (label, setting) values (\"" + key + "\", \"" + value + "\");"
+		sql := "insert into setting (label, setting) values ('" + key + "', '" + value + "');"
 		//fmt.Println(sql)
 		_, err := sqlite(sql)
 		return err
 	} else {
-		sql := "update setting set setting=\"" + value + "\" where id=" + strconv.Itoa(id) + ";"
+		sql := "update setting set setting='" + value + "' where id=" + strconv.Itoa(id) + ";"
 		//fmt.Println(sql)
 		_, err := sqlite(sql)
 		return err
