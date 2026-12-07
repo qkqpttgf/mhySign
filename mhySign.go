@@ -60,7 +60,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.5.20250623_1603"
+	programVersion = "0.1.6.20261205_1921"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -218,7 +218,7 @@ func waitExiting(Cancel context.CancelFunc) {
 	}
 }
 func initUrls() {
-	games = []string {"崩坏2", "崩坏3", "原神", "星穹铁道", "绝区零"}
+	games = []string {"崩坏2", "崩坏3", "原神", "星穹铁道", "绝区零", "星布谷地"}
 	urls_cn := make(map[string]Links)
 	var bh2_cn Links
 	bh2_cn.getRoleUrl = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=bh2_cn"
@@ -260,6 +260,14 @@ func initUrls() {
 	nap_cn.signgame="zzz"
 	urls_cn["绝区零"] = nap_cn
 
+	var planet_cn Links
+	planet_cn.getRoleUrl="https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hyg_cn"
+	planet_cn.checkSignUrl="https://act-nap-api.mihoyo.com/event/luna/hyg/info"
+	planet_cn.signUrl="https://act-nap-api.mihoyo.com/event/luna/hyg/sign"
+	planet_cn.act_id="e202611241658231"
+	planet_cn.signgame="hyg"
+	urls_cn["星布谷地"] = planet_cn
+
 	urls_global := make(map[string]Links)
 	var bh3_global Links
 	bh3_global.getRoleUrl="https://api-os-takumi.mihoyo.com/binding/api/getUserGameRolesByLtoken?game_biz=bh3_global"
@@ -292,6 +300,14 @@ func initUrls() {
 	nap_global.act_id="e202406031448091"
 	nap_global.signgame="zzz"
 	urls_global["绝区零"] = nap_global
+
+	var planet_global Links
+	planet_global.getRoleUrl="https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByLtoken?game_biz=hyg_global"
+	planet_global.checkSignUrl="https://sg-public-api.hoyolab.com/event/luna/hyg/info"
+	planet_global.signUrl="https://sg-public-api.hoyolab.com/event/luna/hyg/sign"
+	planet_global.act_id="e202611201450041"
+	planet_global.signgame="hyg"
+	urls_global["星布谷地"] = planet_global
 
 	urls = append(urls, urls_cn)
 	urls = append(urls, urls_global)
@@ -588,10 +604,10 @@ func startSign(userid string) {
 	}
 	if user["SC3Key"] != "" {
 		NotifyResult, _ := unicode2hanzi(FTSC3(user["SC3Key"], NotifyTitle, NotifyMsg))
-		fmt.Println("Server3酱通知：", NotifyResult)
-		logMsg += "\n" + "Server3酱通知：" + NotifyResult
+		fmt.Println("Server酱3通知：", NotifyResult)
+		logMsg += "\n" + "Server酱3通知：" + NotifyResult
 	} else {
-		fmt.Println("未设置Server3酱通知")
+		fmt.Println("未设置Server酱3通知")
 	}
 	saveLog(userid, (time.Now()).Format(layout), logMsg)
 }
@@ -1576,7 +1592,7 @@ Cookie：<br>
 					values := make(map[string]string)
 					if data.Get("workWeiBotKey") != user["workWeiBotKey"] {
 						if "" != data.Get("workWeiBotKey") {
-							res := WorkWeiBot(data.Get("workWeiBotKey"), "签到推送测试");
+							res := WorkWeiBot(data.Get("workWeiBotKey"), "签到\n推送测试");
 							if "成功" != res {
 								res, _ = unicode2hanzi(res)
 								html := `企业微信机器人推送失败：` + res
@@ -1588,7 +1604,7 @@ Cookie：<br>
 					}
 					if data.Get("dingDingBotToken") != user["dingDingBotToken"] {
 						if "" != data.Get("dingDingBotToken") {
-							res := DingDingBot(data.Get("dingDingBotToken"), "签到推送测试");
+							res := DingDingBot(data.Get("dingDingBotToken"), "签到\n推送测试");
 							if "成功" != res {
 								res, _ = unicode2hanzi(res)
 								html := `钉钉机器人推送失败：` + res
@@ -1603,7 +1619,7 @@ Cookie：<br>
 							res := FTSC(data.Get("SCTKey"), "签到", "推送测试");
 							if "成功" != res {
 								res, _ = unicode2hanzi(res)
-								html := `方糖Server酱Turbo版推送失败：` + res
+								html := `方糖Server酱Turbo推送失败：` + res
 								htmlOutput(w, html, 400, nil)
 								return
 							}
@@ -1615,7 +1631,7 @@ Cookie：<br>
 							res := FTSC3(data.Get("SC3Key"), "签到", "推送测试");
 							if "成功" != res {
 								res, _ = unicode2hanzi(res)
-								html := `方糖Server3酱推送失败：` + res
+								html := `方糖Server酱3推送失败：` + res
 								htmlOutput(w, html, 400, nil)
 								return
 							}
@@ -1635,7 +1651,7 @@ Cookie：<br>
 						return
 					} else {
 						html := `无变化！<br>
-<meta http-equiv="refresh" content="2;URL=` + path + `">`
+<meta http-equiv="refresh" content="1;URL=` + path + `">`
 						htmlOutput(w, html, 200, nil)
 						return
 					}
@@ -1670,13 +1686,13 @@ Cookie：<br>
 		<br>
 	</div>
 	<div>
-	<a href="https://sct.ftqq.com/sendkey">方糖Server酱(Turbo版)</a>：<br>
+	<a href="https://sct.ftqq.com/sendkey">方糖Server酱(Turbo)</a>：<br>
 		SendKey：
 		<input type="password" name="SCTKey" value="` + user["SCTKey"] + `">
 		<br>
 	</div>
 	<div>
-	<a href="https://sc3.ft07.com/sendkey">方糖Server3酱</a>：<br>
+	<a href="https://sc3.ft07.com/sendkey">方糖Server酱(3)</a>：<br>
 		SendKey：
 		<input type="password" name="SC3Key" value="` + user["SC3Key"] + `">
 		<br>
@@ -1703,18 +1719,18 @@ function notifyCheck(e) {
 	if (e.SC3Key.value != "") {
 		let tmp = e.SC3Key.value;
 		if (tmp.substr(0,4) != "sctp") {
-			alert("方糖Server3酱 SendKey 不对");
+			alert("方糖Server酱3 SendKey 不对");
 			return false;
 		}
 		tmp = tmp.substr(4);
 		let t = tmp.indexOf("t");
 		if (t<1) {
-			alert("方糖Server3酱 SendKey 不对");
+			alert("方糖Server酱3 SendKey 不对");
 			return false;
 		}
 		let n = tmp.substr(0,t);
 		if (!/^[0-9]*$/.test(n)) {
-			alert("方糖Server3酱 SendKey 不对");
+			alert("方糖Server酱3 SendKey 不对");
 			return false;
 		}
 	}
