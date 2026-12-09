@@ -10,10 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io/ioutil"
+	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
-	"math/rand"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -34,6 +34,7 @@ var dbFilePath string
 var cmd_Web bool
 var cmd_Admin bool
 var cmd_Sign bool
+var signId *int
 var cmd_Reset bool
 
 var quit chan int
@@ -60,7 +61,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.8.20261207_1617"
+	programVersion = "0.1.9.20261209_1247"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -104,17 +105,26 @@ func main() {
 		return
 	}
 	if cmd_Sign {
-		ids, _ := readConfig("user", "id", 0)
-		//fmt.Println("_" + ids + "_")
-		if ids != "" {
-			for _, id := range strSplitLine(ids) {
-				startSign(id)
-				time.Sleep(time.Second * 2)
+		conlog("准备签到\n")
+		if signId != nil {
+			ids, _ := readConfig("user", "id", *signId)
+			if ids != "" {
+				startSign(strconv.Itoa(*signId))
+			} else {
+				conlog(warnlog("指定的ID: " + strconv.Itoa(*signId) + " 没有对应用户！") + "\n")
 			}
 		} else {
-			conlog(warnlog("没有用户！") + "\n")
+			ids, _ := readConfig("user", "id", 0)
+			//fmt.Println("_" + ids + "_")
+			if ids != "" {
+				for _, id := range strSplitLine(ids) {
+					startSign(id)
+					time.Sleep(time.Second * 2)
+				}
+			} else {
+				conlog(warnlog("没有用户！") + "\n")
+			}
 		}
-
 		return
 	}
 
@@ -125,6 +135,8 @@ func main() {
 
 func parseCommandLine() bool {
 	configFile := false
+	signid1 := false
+	signId = nil
 	softPath := ""
 	conlog("输入的命令行:\n")
 	for argc, argv := range os.Args {
@@ -133,6 +145,14 @@ func parseCommandLine() bool {
 			dbFilePath = argv
 			configFile = false
 			continue
+		}
+		if signid1 {
+			signid1 = false
+			num, err := strconv.Atoi(argv)
+			if err == nil && num > 0 {
+				signId = &num
+				continue
+			}
 		}
 		if argc == 0 {
 			softPath = argv
@@ -154,6 +174,7 @@ func parseCommandLine() bool {
 		}
 		if argv == "sign" {
 			cmd_Sign = true
+			signid1 = true
 			continue
 		}
 		if argv == "reset" {
@@ -200,6 +221,7 @@ func useage() {
   admin                     开启一个有时效的临时网站用来管理
   web                       开启一个网站，让用户注册填写等
   sign                      开始签到
+  sign id                   仅签到某个id的用户，id为大于0数字
   reset                     重置管理密码
 `
 	//fmt.Print(html)
@@ -431,6 +453,26 @@ func resetAdminPassword() {
 	fmt.Println("  新密码：", newPass)
 	return
 }
+func queryFields(table string, fields []string, id string) map[string]string {
+	sql := "select " + strings.Join(fields, ",") + " from " + table + " where id=" + id + ";"
+	//fmt.Println(sql)
+	res1, err := sqlite(sql)
+	if err != nil {
+		fmt.Println("Something wrong.")
+		fmt.Println(err)
+		return nil
+	}
+	if res1 == "" {
+		fmt.Println("No data.")
+		return nil
+	}
+	res := strings.Split(res1, "|")
+	result := make(map[string]string)
+	for i:=0;i<len(fields);i++ {
+		result[fields[i]] = res[i]
+	}
+	return result
+}
 func startSign(userid string) {
 	NotifyMsg := ""
 	layout := "2006-01-02 15:04:05 Monday"
@@ -438,23 +480,10 @@ func startSign(userid string) {
 	conlog("用户id " + userid + " 开始：\n")
 	defer conlog("用户id " + userid + " 结束。\n")
 
-	sql := "select "
-	for _, key := range userFields {
-		sql += key + ","
-	}
-	sql = sql[0:len(sql)-1]
-	sql += " from user where id=" + userid + ";"
-	//fmt.Println(sql)
-	res1, err := sqlite(sql)
-	if err != nil {
-		fmt.Println("Something wrong.")
-		fmt.Println(err)
+	user := queryFields("user", userFields, userid)
+	if user == nil {
+		fmt.Println("  未查到用户")
 		return
-	}
-	res := strings.Split(res1, "|")
-	user := make(map[string]string)
-	for i:=0;i<len(userFields);i++ {
-		user[userFields[i]] = res[i]
 	}
 	if user["accountDisable"] == "1" {
 		fmt.Println("  用户 " + user["username"] + " 账号被禁！")
@@ -472,28 +501,7 @@ func startSign(userid string) {
 	//for _, id := range strings.FieldsFunc(user["cookieIDs"], func(r rune) bool { return r == ',' }) {
 	for _, id := range strings.Split(user["cookieIDs"], ",") {
 		conlog(" Cookie " + id + " 开始：\n")
-		sql := "select "
-		for _, key := range cookieFields {
-			sql += key + ","
-		}
-		sql = sql[0:len(sql)-1]
-		sql += " from cookie where id=" + id + ";"
-		//fmt.Println(sql)
-		res, err := sqlite(sql)
-		if err != nil {
-			fmt.Println("Something wrong.")
-			fmt.Println(err)
-			return
-		}
-		cookie := make(map[string]string)
-		for _, key := range cookieFields {
-			if strings.Index(res, "|") > -1 {
-				cookie[key] = res[0:strings.Index(res, "|")]
-				res = res[strings.Index(res, "|")+1:]
-			} else {
-				cookie[key] = res
-			}
-		}
+		cookie := queryFields("cookie", cookieFields, id)
 		if cookie["cookie"] == "" {
 			continue
 		}
@@ -628,8 +636,7 @@ func mhyCommonHeader(cookie string) map[string]string {
 	return head
 }
 func sign(serverRegion int, game string, region string, game_uid string, cookie string) string {
-	data1 := `
-{
+	data1 := `{
 	"act_id": "` + urls[serverRegion][game].act_id + `",
 	"region": "` + region + `",
 	"uid": "` + game_uid + `"
