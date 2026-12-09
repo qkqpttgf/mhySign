@@ -61,7 +61,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.9.20261209_1247"
+	programVersion = "0.1.10.20261209_1800"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -109,7 +109,7 @@ func main() {
 		if signId != nil {
 			ids, _ := readConfig("user", "id", *signId)
 			if ids != "" {
-				startSign(strconv.Itoa(*signId))
+				sign_user(strconv.Itoa(*signId), false)
 			} else {
 				conlog(warnlog("指定的ID: " + strconv.Itoa(*signId) + " 没有对应用户！") + "\n")
 			}
@@ -118,7 +118,7 @@ func main() {
 			//fmt.Println("_" + ids + "_")
 			if ids != "" {
 				for _, id := range strSplitLine(ids) {
-					startSign(id)
+					sign_user(id, false)
 					time.Sleep(time.Second * 2)
 				}
 			} else {
@@ -453,8 +453,16 @@ func resetAdminPassword() {
 	fmt.Println("  新密码：", newPass)
 	return
 }
-func queryFields(table string, fields []string, id string) map[string]string {
-	sql := "select " + strings.Join(fields, ",") + " from " + table + " where id=" + id + ";"
+func queryResultbyFields(line string, fields []string) map[string]string {
+	res := strings.Split(line, "|")
+	result := make(map[string]string)
+	for i:=0;i<len(fields);i++ {
+		result[fields[i]] = res[i]
+	}
+	return result
+}
+func queryFields(table string, fields []string, id int) map[string]string {
+	sql := "select " + strings.Join(fields, ",") + " from " + table + " where id=" + strconv.Itoa(id) + ";"
 	//fmt.Println(sql)
 	res1, err := sqlite(sql)
 	if err != nil {
@@ -466,32 +474,55 @@ func queryFields(table string, fields []string, id string) map[string]string {
 		fmt.Println("No data.")
 		return nil
 	}
-	res := strings.Split(res1, "|")
-	result := make(map[string]string)
-	for i:=0;i<len(fields);i++ {
-		result[fields[i]] = res[i]
+	return queryResultbyFields(res1, fields)
+}
+func queryFieldsAll(table string, fields []string) []map[string]string {
+	var result []map[string]string
+	sql := "select " + strings.Join(fields, ",") + " from " + table + ";"
+	//fmt.Println(sql)
+	res1, err := sqlite(sql)
+	if err != nil {
+		fmt.Println("Something wrong.")
+		fmt.Println(err)
+		return nil
+	}
+	if res1 == "" {
+		fmt.Println("No data.")
+		return nil
+	}
+	res_arr := strSplitLine(res1)
+	for _, line := range res_arr {
+		if line != "" {
+			result = append(result, queryResultbyFields(line, fields))
+		}
 	}
 	return result
 }
-func startSign(userid string) {
+func sign_user(userid string, force bool) {
 	NotifyMsg := ""
 	layout := "2006-01-02 15:04:05 Monday"
 	//startTime := (time.Now()).Format(layout)
 	conlog("用户id " + userid + " 开始：\n")
 	defer conlog("用户id " + userid + " 结束。\n")
-
-	user := queryFields("user", userFields, userid)
+	userid_int, err := strconv.Atoi(userid)
+	if err != nil {
+		fmt.Println("  id不是数字")
+		return
+	}
+	user := queryFields("user", userFields, userid_int)
 	if user == nil {
 		fmt.Println("  未查到用户")
 		return
 	}
-	if user["accountDisable"] == "1" {
-		fmt.Println("  用户 " + user["username"] + " 账号被禁！")
-		return
-	}
-	if user["enableSign"] != "1" {
-		fmt.Println("  用户 " + user["username"] + " 禁止签到！")
-		return
+	if !force {
+		if user["accountDisable"] == "1" {
+			fmt.Println("  用户 " + user["username"] + " 账号被禁！")
+			return
+		}
+		if user["enableSign"] != "1" {
+			fmt.Println("  用户 " + user["username"] + " 禁止签到！")
+			return
+		}
 	}
 	if user["cookieIDs"] == "" {
 		fmt.Println("  用户 " + user["username"] + " 没有添加cookie！")
@@ -500,86 +531,7 @@ func startSign(userid string) {
 
 	//for _, id := range strings.FieldsFunc(user["cookieIDs"], func(r rune) bool { return r == ',' }) {
 	for _, id := range strings.Split(user["cookieIDs"], ",") {
-		conlog(" Cookie " + id + " 开始：\n")
-		cookie := queryFields("cookie", cookieFields, id)
-		if cookie["cookie"] == "" {
-			continue
-		}
-		if len(strings.Split(user["cookieIDs"], ","))>1 {
-			fmt.Println(cookie["label"] + ",")
-			NotifyMsg += cookie["label"] + ":\n"
-		}
-		serverRegion, _ := strconv.Atoi(cookie["region"])
-		for _, key := range games {
-			if urls[serverRegion][key].getRoleUrl == "" {
-				continue
-			}
-			fmt.Print(" " + key + "，")
-			head := mhyCommonHeader(cookie["cookie"])
-			res, err := curl("GET", urls[serverRegion][key].getRoleUrl, "",  head)
-			time.Sleep(time.Second * 1)
-			if err == nil && res.StatusCode == 200 {
-				retcode := readValueInString(res.Body, "retcode")
-				if retcode == "0" {
-					numOfAccount := strings.Count(res.Body, "game_uid")
-					fmt.Println("有" + fmt.Sprint(numOfAccount) + "个角色")
-					if numOfAccount > 0 {
-						NotifyMsg += " " + key + "，"
-						NotifyMsg += "有" + fmt.Sprint(numOfAccount) + "个角色\n"
-					}
-					tmp := res.Body[strings.Index(res.Body, "\"list\"")+4:]
-					tmp = tmp[strings.Index(tmp, "[")+1:]
-					for i:=0; i<numOfAccount; i++ {
-						fmt.Print("  ")
-						NotifyMsg += "  "
-						if numOfAccount>1 {
-							circleNumber := []string {"①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"}
-							fmt.Print(circleNumber[i] + " ")
-							NotifyMsg += circleNumber[i] + " "
-						}
-						account := tmp[0:strings.Index(tmp, "}")]
-						tmp = tmp[strings.Index(tmp, "}")+1:]
-						region := readValueInString(account, "region")
-						region_name := readValueInString(account, "region_name")
-						level := readValueInString(account, "level")
-						nickname := readValueInString(account, "nickname")
-						game_uid := readValueInString(account, "game_uid")
-						fmt.Print(region_name + " " + level + "级的 " + nickname + "(" + game_uid + "): ")
-						NotifyMsg += region_name + " " + level + "级的 " + nickname + "(" + game_uid + "): "
-						checkedDay := signCheck(serverRegion, key, region, game_uid, cookie["cookie"])
-						if checkedDay == "0" {
-							signRes := sign(serverRegion, key, region, game_uid, cookie["cookie"])
-							if signRes == "0" {
-								checkedDay = signCheck(serverRegion, key, region, game_uid, cookie["cookie"])
-								fmt.Println("签到成功，本月共签" + checkedDay + "天")
-								NotifyMsg += "签到成功，本月共签" + checkedDay + "天\n"
-							} else {
-								//fmt.Println(signRes)
-								NotifyMsg += signRes + "\n"
-							}
-						} else {
-							_, err = strconv.Atoi(checkedDay)
-							if err != nil {
-								//fmt.Println(checkedDay)
-								NotifyMsg += checkedDay + "\n"
-							} else {
-								fmt.Println("今日签过，本月已签" + checkedDay + "天")
-								NotifyMsg += "今日签过，本月已签" + checkedDay + "天\n"
-							}
-						}
-					}
-				} else {
-					fmt.Println("出错")
-					message := readValueInString(res.Body, "message")
-					fmt.Println(message)
-					NotifyMsg += message + "\n"
-				}
-			} else {
-				fmt.Println("网络问题")
-				NotifyMsg += "网络问题\n"
-			}
-		}
-		conlog(" Cookie " + id + " 结束。\n")
+		NotifyMsg += sign_cookie(id, len(strings.Split(user["cookieIDs"], ",")))
 	}
 	if NotifyMsg[len(NotifyMsg)-1:] == "\n" {
 		NotifyMsg = NotifyMsg[0:len(NotifyMsg)-1]
@@ -618,6 +570,98 @@ func startSign(userid string) {
 		fmt.Println("未设置Server酱3通知")
 	}
 	saveLog(userid, (time.Now()).Format(layout), logMsg)
+}
+func sign_cookie(id string, cookieCount int) string {
+	conlog(" Cookie " + id + " 开始：\n")
+	defer conlog(" Cookie " + id + " 结束。\n")
+	cookieid_int, err := strconv.Atoi(id)
+	if err != nil {
+		fmt.Println(" id不是数字")
+		return ""
+	}
+	cookie := queryFields("cookie", cookieFields, cookieid_int)
+	if cookie["cookie"] == "" {
+		return ""
+	}
+	NotifyMsg := ""
+	preSpace := ""
+	if cookieCount > 1 {
+		preSpace = " "
+		fmt.Println(cookie["label"] + ",")
+		NotifyMsg += cookie["label"] + ":\n"
+	}
+	serverRegion, _ := strconv.Atoi(cookie["region"])
+	for _, key := range games {
+		if urls[serverRegion][key].getRoleUrl == "" {
+			continue
+		}
+		fmt.Print(preSpace + key + "，")
+		head := mhyCommonHeader(cookie["cookie"])
+		res, err := curl("GET", urls[serverRegion][key].getRoleUrl, "",  head)
+		time.Sleep(time.Second * 1)
+		if err == nil && res.StatusCode == 200 {
+			retcode := readValueInString(res.Body, "retcode")
+			if retcode == "0" {
+				numOfAccount := strings.Count(res.Body, "game_uid")
+				fmt.Println("有" + fmt.Sprint(numOfAccount) + "个角色")
+				if numOfAccount > 0 {
+					NotifyMsg += preSpace + key + "，" + "有" + fmt.Sprint(numOfAccount) + "个角色\n"
+				} else {
+					continue
+				}
+				tmp := res.Body[strings.Index(res.Body, "\"list\"")+4:]
+				tmp = tmp[strings.Index(tmp, "[")+1:]
+				for i:=0; i<numOfAccount; i++ {
+					fmt.Print(preSpace + " ")
+					NotifyMsg += preSpace + " "
+					if numOfAccount>1 {
+						circleNumber := []string {"①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"}
+						fmt.Print(circleNumber[i] + " ")
+						NotifyMsg += circleNumber[i] + " "
+					}
+					account := tmp[0:strings.Index(tmp, "}")]
+					tmp = tmp[strings.Index(tmp, "}")+1:]
+					region := readValueInString(account, "region")
+					region_name := readValueInString(account, "region_name")
+					level := readValueInString(account, "level")
+					nickname := readValueInString(account, "nickname")
+					game_uid := readValueInString(account, "game_uid")
+					fmt.Print(region_name + " " + level + "级的 " + nickname + "(" + game_uid + "): ")
+					NotifyMsg += region_name + " " + level + "级的 " + nickname + "(" + game_uid + "): "
+					checkedDay := signCheck(serverRegion, key, region, game_uid, cookie["cookie"])
+					if checkedDay == "0" {
+						signRes := sign(serverRegion, key, region, game_uid, cookie["cookie"])
+						if signRes == "0" {
+							checkedDay = signCheck(serverRegion, key, region, game_uid, cookie["cookie"])
+							fmt.Println("签到成功，本月共签" + checkedDay + "天")
+							NotifyMsg += "签到成功，本月共签" + checkedDay + "天\n"
+						} else {
+							//fmt.Println(signRes)
+							NotifyMsg += signRes + "\n"
+						}
+					} else {
+						_, err = strconv.Atoi(checkedDay)
+						if err != nil {
+							//fmt.Println(checkedDay)
+							NotifyMsg += checkedDay + "\n"
+						} else {
+							fmt.Println("今日签过，本月已签" + checkedDay + "天")
+							NotifyMsg += "今日签过，本月已签" + checkedDay + "天\n"
+						}
+					}
+				}
+			} else {
+				fmt.Println("出错")
+				message := readValueInString(res.Body, "message")
+				fmt.Println(message)
+				NotifyMsg += message + "\n"
+			}
+		} else {
+			fmt.Println("网络问题")
+			NotifyMsg += "网络问题\n"
+		}
+	}
+	return NotifyMsg
 }
 func mhyCommonHeader(cookie string) map[string]string {
 	salt1 := "rtvTthKxEyreVXQCnhluFgLXPOFKPHlA"
@@ -1053,14 +1097,14 @@ func sqlite(str string) (string, error) {
 }
 func saveConfig(table string, key_value map[string]string, id int) error {
 	if !validSqlKey(table) {
-		return errors.New("\"" + table + "\" is invalid.")
+		return errors.New("'" + table + "' is invalid.")
 	}
 	for key, value := range key_value {
 		if !validSqlKey(key) {
-			return errors.New("\"" + key + "\" is invalid.")
+			return errors.New("'" + key + "' is invalid.")
 		}
 		if !validSqlValue(value) {
-			return errors.New("\"" + value + "\" is invalid.")
+			return errors.New("'" + value + "' is invalid.")
 		}
 	}
 	oldvalue, err := readConfig(table, "*", id)
@@ -1098,10 +1142,10 @@ func saveConfig(table string, key_value map[string]string, id int) error {
 }
 func readConfig(table string, key string, id int) (string, error) {
 	if !validSqlKey(table) {
-		return "", errors.New("\"" + table + "\" is invalid.")
+		return "", errors.New("'" + table + "' is invalid.")
 	}
 	if !validSqlKey(key) {
-		return "", errors.New("\"" + key + "\" is invalid.")
+		return "", errors.New("'" + key + "' is invalid.")
 	}
 	if id < 0 {
 		return "", errors.New("id is invalid.")
@@ -1332,13 +1376,11 @@ func route_web(w http.ResponseWriter, r *http.Request) {
 		webcookie2 := webcookie1.Value
 		username := webcookie2[0:strings.Index(webcookie2, ":")]
 		userid := findConfig("user", "username", username)[0]
-		keys := "needResetPassword,accountDisable,enableSign,workWeiBotKey,dingDingBotToken,SCTKey,SC3Key,cookieIDs"
-		result, _ := readConfig("user", keys, userid)
-		key_arr := strings.Split(keys, ",")
-		res_arr := strings.Split(result, "|")
-		user := make(map[string]string)
-		for i:=0;i<len(key_arr);i++ {
-			user[key_arr[i]] = res_arr[i]
+		keys := []string {"needResetPassword", "accountDisable", "enableSign", "workWeiBotKey", "dingDingBotToken", "SCTKey", "SC3Key", "cookieIDs"}
+		user := queryFields("user", keys, userid)
+		if user == nil {
+			htmlOutput(w, "用户名错误", 400, nil)
+			return
 		}
 		if user["accountDisable"] == "1" {
 			htmlOutput(w, "账号被禁", 401, nil)
@@ -1452,21 +1494,15 @@ Cookie：<br>
 					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
 					return
 				}
-				result, _ := readConfig("cookie", "userID,label,region,cookie", cookieid)
-				if result == "" {
-					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
+				cookie := queryFields("cookie", []string {"userID", "label", "region", "cookie"}, cookieid)
+				if cookie == nil {
+					htmlOutput(w, `未查到cookie<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
 					return
 				}
-				cookie := make(map[string]string)
-				tmp := strings.Split(result, "|")
-				cookie["userID"] = tmp[0]
 				if cookie["userID"] != fmt.Sprint(userid) {
-					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 403, nil)
+					htmlOutput(w, `不是你的cookie<meta http-equiv="refresh" content="2;URL=/">`, 403, nil)
 					return
 				}
-				cookie["label"] = tmp[1]
-				cookie["region"] = tmp[2]
-				cookie["cookie"] = tmp[3]
 				if r.Method == "POST" && data.Get("cookie") != "" {
 					//fmt.Println(data)
 					cookie1 := strings.ReplaceAll(data.Get("cookie"), "\r", "")
@@ -1523,21 +1559,15 @@ Cookie：<br>
 					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
 					return
 				}
-				result, _ := readConfig("cookie", "userID,label,region,cookie", cookieid)
-				if result == "" {
-					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
+				cookie := queryFields("cookie", []string {"userID", "label", "region", "cookie"}, cookieid)
+				if cookie == nil {
+					htmlOutput(w, `未查到cookie<meta http-equiv="refresh" content="2;URL=/">`, 400, nil)
 					return
 				}
-				cookie := make(map[string]string)
-				tmp := strings.Split(result, "|")
-				cookie["userID"] = tmp[0]
 				if cookie["userID"] != fmt.Sprint(userid) {
-					htmlOutput(w, `id不对<meta http-equiv="refresh" content="2;URL=/">`, 403, nil)
+					htmlOutput(w, `不是你的cookie<meta http-equiv="refresh" content="2;URL=/">`, 403, nil)
 					return
 				}
-				cookie["label"] = tmp[1]
-				cookie["region"] = tmp[2]
-				cookie["cookie"] = tmp[3]
 				err = delConfig("cookie", cookieid)
 				if err == nil {
 					tmp := findConfig("cookie", "userID", fmt.Sprint(userid))
@@ -1557,38 +1587,7 @@ Cookie：<br>
 				return
 			}
 			if query.Get("log") == "view" {
-				sql := "select * from log where userID='" + fmt.Sprint(userid) + "' order by signTime desc limit 31;"
-				result_a, _ := sqlite(sql)
-				//fmt.Println(sql, "\n", result_a, "\n", err)
-				html := `<title>签到历史记录</title>
-<a href="/">返回</a><br>
-只显示最近31条：`
-				if result_a != "" {
-					html += `
-<table border="1">`
-					for _, result_b := range strings.Split(result_a, "\n") {
-					//for _, result_b := range strSplitLine(result_a) {
-						if result_b != "" {
-							result := strings.Split(result_b, "|")
-							html += `
-	<tr>`
-							if len(result)>1 {
-								html += `
-		<td>` + strings.ReplaceAll(result[2], " ", "<br>") + `</td>`
-								html += `
-		<td><pre>` + strings.ReplaceAll(result[3], "\\n", "<br>") + `</pre></td>`
-								//html += "<td>" + result[3] + "</td>"
-							} else {
-								html += `
-		<td>` + result[0] + `</td>`
-							}
-							html += `
-	</tr>`
-						}
-					}
-					html += `
-</table>`
-				}
+				html := viewLog(userid)
 				htmlOutput(w, html, 200, nil)
 				return
 			}
@@ -1762,23 +1761,21 @@ function notifyCheck(e) {
 						if err != nil || cookieid < 1 {
 							continue
 						}
-						result, _ := readConfig("cookie", "label,region,cookie", cookieid)
-						//fmt.Println(result, err)
-						if result != "" {
-							res := strings.Split(result, "|")
+						res := queryFields("cookie", []string {"label", "region", "cookie"}, cookieid)
+						if res != nil {
 							html += `
 	<tr>
-		<td>` + res[0] + `</td>
+		<td>` + res["label"] + `</td>
 		<td>`
-							if res[1] == "1" {
+							if res["region"] == "1" {
 								html += "Hoyolab（国际服）"
 							} else {
 								html += "米游社（国服）"
 							}
 							html += `</td>
-		<td><input type="text" value="` + res[2] + `" readonly></input></td>
+		<td><input type="text" value="` + res["cookie"] + `" readonly></input></td>
 		<td>
-			<form action="?cookie=del&id=` + cookieid1 + `" method="post" name="form_cookie_del" onsubmit="return confirm('是否要删除` + res[0] + `？')" style="margin: 0">
+			<form action="?cookie=del&id=` + cookieid1 + `" method="post" name="form_cookie_del" onsubmit="return confirm('是否要删除` + res["label"] + `？')" style="margin: 0">
 				<a href="?cookie=modify&id=` + cookieid1 + `">修改</a>
 				<button name="form_cookie_del">删除</button>
 			</form>
@@ -1809,6 +1806,41 @@ func formHasKey(form url.Values, key string) bool {
 		}
 	}
 	return false
+}
+func viewLog(userid int) string {
+	limit := "30"
+	sql := "select * from log where userID='" + fmt.Sprint(userid) + "' order by signTime desc limit " + limit + ";"
+	result_a, _ := sqlite(sql)
+	//fmt.Println(sql, "\n", result_a, "\n", err)
+	html := `<title>签到历史记录 ` + fmt.Sprint(userid) + `</title>
+<a href="/">返回</a>只显示最近` + limit + `条：`
+	if result_a != "" {
+		html += `
+<table border="1">`
+		for _, result_b := range strings.Split(result_a, "\n") {
+		//for _, result_b := range strSplitLine(result_a) {
+			if result_b != "" {
+				result := strings.Split(result_b, "|")
+				html += `
+	<tr>`
+				if len(result)>1 {
+					html += `
+		<td>` + strings.ReplaceAll(result[2], " ", "<br>") + `</td>`
+					html += `
+		<td><pre>` + strings.ReplaceAll(result[3], "\\n", "<br>") + `</pre></td>`
+					//html += "<td>" + result[3] + "</td>"
+				} else {
+					html += `
+		<td>` + result[0] + `</td>`
+				}
+				html += `
+	</tr>`
+			}
+		}
+		html += `
+</table>`
+	}
+	return html
 }
 func route_admin(w http.ResponseWriter, r *http.Request) {
 	quit <- 0
@@ -1947,6 +1979,18 @@ func route_admin(w http.ResponseWriter, r *http.Request) {
 					htmlOutput(w, html, 200, nil)
 					return
 				}
+				if formHasKey(r.PostForm, "manual_sign") {
+					go sign_user(data.Get("id"), true)
+					html := `<meta http-equiv="refresh" content="3;URL=">已经提交签到，请稍后查看历史。`
+					htmlOutput(w, html, 200, nil)
+					return
+				}
+				if formHasKey(r.PostForm, "log_view") {
+					id, _ := strconv.Atoi(data.Get("id"))
+					html := viewLog(id)
+					htmlOutput(w, html, 200, nil)
+					return
+				}
 				if formHasKey(r.PostForm, "user_set") {
 				//if r.PostForm.Has("user_set") {
 					id, _ := strconv.Atoi(data.Get("id"))
@@ -2002,7 +2046,11 @@ func route_admin(w http.ResponseWriter, r *http.Request) {
 			adminuser := readSetting("adminuser")
 			enableRegist := readSetting("enableRegist")
 			enableSign := readSetting("enableSign")
-			html := `
+			html := `<style>
+	summary {
+		list-style: none;
+	}
+</style>
 <title>管理</title>
 <form action="" method="post" name="form_modify_admin" onsubmit="return check();">
 	<h4>修改管理员用户名与密码：</h4>
@@ -2064,53 +2112,45 @@ func route_admin(w http.ResponseWriter, r *http.Request) {
 <table border="1">
 	<tr><td>id</td><td>用户名</td><td>Cookie ID</td><td>禁用账号</td><td>可以签到</td><td>操作</td></tr>
 `
-			keys := "id,username,cookieIDs,accountDisable,enableSign"
-			result, _ := readConfig("user", keys, 0)
-			for _, line := range strSplitLine(result) {
-				if line == "" {
-					continue
-				}
-				userinfo := strings.Split(line, "|")
+			keys := []string {"id", "username", "cookieIDs", "accountDisable", "enableSign"}
+			result := queryFieldsAll("user", keys)
+			for _, userinfo := range result {
 				html += `
-	<form action="" method="post" name="form_user` + userinfo[0] + `">
+	<form action="" method="post" name="form_user` + userinfo["id"] + `">
 	<tr>`
-				for i, v := range strings.Split(keys, ",") {
-					html += `
-		<td>`
-					if v == "id" {
-						html += "<input type=\"text\" size=\"2\" name=\"" + v + "\" value=\"" + userinfo[i] + "\" readonly>"
-					}
-					if v == "username" {
-						html += "<input type=\"text\" name=\"" + v + "\" value=\"" + userinfo[i] + "\">"
-					}
-					if v == "cookieIDs" {
-						html += userinfo[i]
-					}
-					if v == "accountDisable" {
-						html += "<input type=\"hidden\" name=\"" + v + "\" value=\"" + userinfo[i] + "\">"
-						html += "<input type=\"checkbox\" onclick=\"this.parentNode.children[0].value = this.checked?'1':'0';\""
-						if userinfo[i] == "1" {
-							html += " checked"
-						}
-						html += ">"
-					}
-					if v == "enableSign" {
-						html += "<input type=\"hidden\" name=\"" + v + "\" value=\"" + userinfo[i] + "\">"
-						html += "<input type=\"checkbox\" onclick=\"this.parentNode.children[0].value = this.checked?'1':'0';\""
-						if userinfo[i] == "1" {
-							html += " checked"
-						}
-						html += ">"
-					}
-					html += `</td>`
-				}
-				//for i, v := range userinfo {
-				//	html += "<td>" + v + "</td>"
-				//}
+				html += `
+		<td><input type="text" size="2" name="id" value="` + userinfo["id"] + `" readonly></td>`
+				html += `
+		<td><input type="text" name="username" value="` + userinfo["username"] + `"></td>`
+				html += `
+		<td>` + userinfo["cookieIDs"] + `</td>`
 				html += `
 		<td>
+			<input type="hidden" name="accountDisable" value="` + userinfo["accountDisable"] + `">
+			<input type="checkbox" onclick="this.parentNode.children[0].value = this.checked?'1':'0';"`
+				if userinfo["accountDisable"] == "1" {
+					html += " checked"
+				}
+				html += `>
+		</td>`
+				html += `
+		<td>
+			<input type="hidden" name="enableSign" value="` + userinfo["enableSign"] + `">
+			<input type="checkbox" onclick="this.parentNode.children[0].value = this.checked?'1':'0';"`
+				if userinfo["enableSign"] == "1" {
+					html += " checked"
+				}
+				html += `>
+		</td>`
+				html += `
+		<td style="display: flex;">
 			<button name="user_set">提交修改</button>
-			<button name="user_reset">重置密码</button>
+			<details>
+				<summary>更多操作</summary>
+				<button name="manual_sign">手动签到</button>
+				<button name="log_view">查看记录</button>
+				<button name="user_reset" onclick="return confirm('真要重置？');">重置密码</button>
+			</details>
 		</td>`
 				html += `
 	</tr>
