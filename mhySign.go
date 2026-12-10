@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	//"regexp"
 	"runtime"
 	"strconv"
@@ -33,12 +34,13 @@ var programAuthor string
 var dbFilePath string
 var cmd_Web bool
 var cmd_Admin bool
+var adminWebExpire int
 var cmd_Sign bool
 var signId *int
 var cmd_Reset bool
 
 var quit chan int
-var slash string
+//var slash string filepath.Separator
 var userhome string
 var databaseFilename string
 var mainCtx context.Context
@@ -50,7 +52,6 @@ var logFields []string
 var datebaseFieldMap map[string]string
 var games []string
 var urls []map[string]Links
-
 type Links struct {
 	getRoleUrl string
 	checkSignUrl string
@@ -61,18 +62,19 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.11.20261210_1057"
+	programVersion = "0.1.12.20261210_1734"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
 	defer conlog(warnlog("程序结束") + "\n")
+	adminWebExpire = 10
 	mainCtx, mainCancel = context.WithCancel(context.Background())
 	quit = make(chan int, 1)
 	defer close(quit)
 	defer waitExiting(mainCancel)
 	go waitSYS(mainCancel, quit)
 
-	userhome = userHomeDir() + slash + ".config" + slash + programName
+	userhome = filepath.Join(userHomeDir(), ".config", programName)
 	databaseFilename = "mhy.db"
 
 	if !parseCommandLine() {
@@ -137,7 +139,6 @@ func parseCommandLine() bool {
 	configFile := false
 	signid1 := false
 	signId = nil
-	softPath := ""
 	conlog("输入的命令行:\n")
 	for argc, argv := range os.Args {
 		fmt.Printf("  %d: %v\n", argc, argv)
@@ -155,13 +156,6 @@ func parseCommandLine() bool {
 			}
 		}
 		if argc == 0 {
-			softPath = argv
-			pos := strings.LastIndex(softPath, slash)
-			if pos > -1 {
-				softPath = softPath[0:pos+1]
-			} else {
-				softPath = ""
-			}
 			continue
 		}
 		if argv == "web" {
@@ -209,23 +203,22 @@ func parseCommandLine() bool {
 	}
 	if dbFilePath == "" {
 		os.MkdirAll(userhome, os.ModePerm)
-		dbFilePath = userhome  + slash + databaseFilename
+		dbFilePath = filepath.Join(userhome, databaseFilename)
 	}
 	conlog("将使用数据库:\n  " + warnlog(dbFilePath) + "\n")
 	return true
 }
 func useage() {
-	html := `用法:
-` + os.Args[0] + ` [-c path/datafile] [admin | web | sign | reset]
-  -c|-config PathOfDBfile   指定database位置
-  admin                     开启一个有时效的临时网站用来管理
-  web                       开启一个网站，让用户注册填写等
-  sign                      开始签到
-  sign id                   仅签到某个id的用户，id为大于0数字
+	t := `用法:
+` + filepath.Base(os.Args[0]) + ` [-c path/datafile] [admin | reset | sign | web]
+  -c|-config PathOfDBfile   指定database文件
+  admin                     开启一个临时管理网站，` + strconv.Itoa(adminWebExpire) + `分钟不操作网站停止
   reset                     重置管理密码
+  sign                      全体签到
+  sign id                   仅签到某个id的用户，id为大于0数字
+  web                       开启一个网站，让用户注册填写等
 `
-	//fmt.Print(html)
-	conlog(html)
+	conlog(t)
 }
 func waitExiting(Cancel context.CancelFunc) {
 	select {
@@ -241,6 +234,7 @@ func waitExiting(Cancel context.CancelFunc) {
 }
 func initUrls() {
 	games = []string {"崩坏2", "崩坏3", "原神", "星穹铁道", "绝区零", "星布谷地"}
+
 	urls_cn := make(map[string]Links)
 	var bh2_cn Links
 	bh2_cn.getRoleUrl = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=bh2_cn"
@@ -249,7 +243,6 @@ func initUrls() {
 	bh2_cn.act_id="e202203291431091"
 	bh2_cn.signgame="bh2"
 	urls_cn["崩坏2"] = bh2_cn
-
 	var bh3_cn Links
 	bh3_cn.getRoleUrl = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=bh3_cn"
 	bh3_cn.checkSignUrl="https://api-takumi.mihoyo.com/event/luna/info"
@@ -257,7 +250,6 @@ func initUrls() {
 	bh3_cn.act_id="e202306201626331"
 	bh3_cn.signgame="bh3"
 	urls_cn["崩坏3"] = bh3_cn
-
 	var hk4e_cn Links
 	hk4e_cn.getRoleUrl="https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hk4e_cn"
 	hk4e_cn.checkSignUrl="https://api-takumi.mihoyo.com/event/luna/info"
@@ -265,7 +257,6 @@ func initUrls() {
 	hk4e_cn.act_id="e202311201442471"
 	hk4e_cn.signgame="hk4e"
 	urls_cn["原神"] = hk4e_cn
-
 	var hkrpg_cn Links
 	hkrpg_cn.getRoleUrl="https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hkrpg_cn"
 	hkrpg_cn.checkSignUrl="https://api-takumi.mihoyo.com/event/luna/info"
@@ -273,7 +264,6 @@ func initUrls() {
 	hkrpg_cn.act_id="e202304121516551"
 	hkrpg_cn.signgame="hkrpg"
 	urls_cn["星穹铁道"] = hkrpg_cn
-
 	var nap_cn Links
 	nap_cn.getRoleUrl="https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=nap_cn"
 	nap_cn.checkSignUrl="https://act-nap-api.mihoyo.com/event/luna/zzz/info"
@@ -281,7 +271,6 @@ func initUrls() {
 	nap_cn.act_id="e202406242138391"
 	nap_cn.signgame="zzz"
 	urls_cn["绝区零"] = nap_cn
-
 	var planet_cn Links
 	planet_cn.getRoleUrl="https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hyg_cn"
 	planet_cn.checkSignUrl="https://act-nap-api.mihoyo.com/event/luna/hyg/info"
@@ -290,6 +279,7 @@ func initUrls() {
 	planet_cn.signgame="hyg"
 	urls_cn["星布谷地"] = planet_cn
 
+	// 国际
 	urls_global := make(map[string]Links)
 	var bh3_global Links
 	bh3_global.getRoleUrl="https://api-os-takumi.mihoyo.com/binding/api/getUserGameRolesByLtoken?game_biz=bh3_global"
@@ -298,7 +288,6 @@ func initUrls() {
 	bh3_global.act_id="e202110291205111"
 	bh3_global.signgame="bh3"
 	urls_global["崩坏3"] = bh3_global
-
 	var hk4e_global Links
 	hk4e_global.getRoleUrl="https://api-os-takumi.mihoyo.com/binding/api/getUserGameRolesByLtoken?game_biz=hk4e_global"
 	hk4e_global.checkSignUrl="https://sg-hk4e-api.hoyolab.com/event/sol/info"
@@ -306,7 +295,6 @@ func initUrls() {
 	hk4e_global.act_id="e202102251931481"
 	hk4e_global.signgame="hk4e"
 	urls_global["原神"] = hk4e_global
-
 	var hkrpg_global Links
 	hkrpg_global.getRoleUrl="https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByLtoken?game_biz=hkrpg_global"
 	hkrpg_global.checkSignUrl="https://sg-public-api.hoyolab.com/event/luna/info"
@@ -314,7 +302,6 @@ func initUrls() {
 	hkrpg_global.act_id="e202303301540311"
 	hkrpg_global.signgame="hkrpg"
 	urls_global["星穹铁道"] = hkrpg_global
-
 	var nap_global Links
 	nap_global.getRoleUrl="https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByLtoken?game_biz=nap_global"
 	nap_global.checkSignUrl="https://sg-public-api.hoyolab.com/event/luna/zzz/info"
@@ -322,7 +309,6 @@ func initUrls() {
 	nap_global.act_id="e202406031448091"
 	nap_global.signgame="zzz"
 	urls_global["绝区零"] = nap_global
-
 	var planet_global Links
 	planet_global.getRoleUrl="https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByLtoken?game_biz=hyg_global"
 	planet_global.checkSignUrl="https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/info"
@@ -336,22 +322,19 @@ func initUrls() {
 }
 func userHomeDir() string {
 	if runtime.GOOS == "windows" {
-		slash = "\\"
 		home := os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH")
 		if home == "" {
 			home = os.Getenv("USERPROFILE")
 		}
 		return home
 	} else {
-		slash = "/"
 		return os.Getenv("HOME")
 	}
-	
 }
 func checkDatabase() bool {
 	settingFields = []string {"label", "setting"}
 	userFields = []string {"username", "password", "needResetPassword", "accountDisable", "enableSign", "workWeiBotKey", "dingDingBotToken", "SCTKey", "SC3Key", "cookieIDs"}
-	cookieFields = []string {"label", "region", "cookie", "userID"}
+	cookieFields = []string {"userID", "label", "region", "cookie"}
 	logFields = []string {"userID", "signTime", "log"}
 	datebaseFieldMap = make(map[string]string)
 	datebaseFieldMap["setting"] = "text"
@@ -372,23 +355,39 @@ func checkDatabase() bool {
 	datebaseFieldMap["signTime"] = "text"
 	datebaseFieldMap["log"] = "text"
 
-	createTableSQL := "CREATE TABLE setting (id integer primary key"
+	create_Arr := make(map[string][]string)
+	var tmp []string
+	tmp = append(tmp, "id integer primary key")
 	for _, key := range settingFields {
-		createTableSQL += ", " + key + " " + datebaseFieldMap[key]
+		tmp = append(tmp, key + " " + datebaseFieldMap[key])
 	}
-	createTableSQL += ");\nCREATE TABLE user (id integer primary key"
+	create_Arr["setting"] = tmp
+	tmp = make([]string, 0)
+	tmp = append(tmp, "id integer primary key")
 	for _, key := range userFields {
-		createTableSQL += ", " + key + " " + datebaseFieldMap[key]
+		tmp = append(tmp, key + " " + datebaseFieldMap[key])
 	}
-	createTableSQL += ");\nCREATE TABLE cookie (id integer primary key"
+	create_Arr["user"] = tmp
+	tmp = make([]string, 0)
+	tmp = append(tmp, "id integer primary key")
 	for _, key := range cookieFields {
-		createTableSQL += ", " + key + " " + datebaseFieldMap[key]
+		tmp = append(tmp, key + " " + datebaseFieldMap[key])
 	}
-	createTableSQL += ");\nCREATE TABLE log (id integer primary key"
+	create_Arr["cookie"] = tmp
+	tmp = make([]string, 0)
+	tmp = append(tmp, "id integer primary key")
 	for _, key := range logFields {
-		createTableSQL += ", " + key + " " + datebaseFieldMap[key]
+		tmp = append(tmp, key + " " + datebaseFieldMap[key])
 	}
-	createTableSQL += ");"
+	create_Arr["log"] = tmp
+	//fmt.Println(create_Arr)
+	createTableArr := make([]string, 0)
+	for t, ks := range create_Arr {
+		createTableArr = append(createTableArr, "CREATE TABLE " + t + " (" + strings.Join(ks, ", ") + ");")
+	}
+	createTableSQL := strings.Join(createTableArr, "\n")
+	//fmt.Println(createTableSQL)
+
 	_, err := os.Stat(dbFilePath)
 	if err != nil {
 		conlog("数据库文件" + alertlog("不存在") + "， 即将" + warnlog("创建") + "。\n")
@@ -405,26 +404,43 @@ func checkDatabase() bool {
 		return true
 	} else {
 		conlog("检查数据库...\n")
-		errStr := alertlog("出错\n") + warnlog("  这可能不是 " + programName + " 的数据库，或者是老版本。\n  请使用其它文件，或将它删除或重命名以便程序重新创建新的。\n")
-		create_Arr := strSplitLine(createTableSQL)
+		errStr := alertlog("出错") + warnlog(`
+  这可能不是 ` + programName + ` 的数据库，或者是老版本。
+  请指定其它文件，或将它删除或重命名以便程序重新创建新的。
+`)
 		existSql, _ := sqlite(".schema")
-		exist_Arr := strSplitLine(existSql)
-		if len(create_Arr) != len(exist_Arr) {
-			conlog(errStr)
-			return false
-		}
-		exist_Map := make(map[string]string)
-		for _, sql := range exist_Arr {
-			if sql != "" {
-				exist_Map[sql] = "1"
+		for _, line := range strSplitLine(existSql) {
+			if line == "" {
+				continue
+			}
+			if line[0: len("CREATE TABLE")] != "CREATE TABLE" {
+				continue
+			}
+			line = line[len("CREATE TABLE"):]
+			t := strings.TrimSpace(line[0: strings.Index(line, "(")])
+			if _, ok := create_Arr[t]; !ok {
+				continue
+			}
+			line = line[strings.Index(line, "(")+1:]
+			line = line[0: strings.LastIndex(line, ")")]
+			for _, k := range strings.Split(line, ",") {
+				k = strings.TrimSpace(k)
+				j := -1
+				tmp := create_Arr[t]
+				for i, k1 := range tmp {
+					if k == k1 {
+						j = i
+					}
+				}
+				if j > -1 {
+					create_Arr[t] = append(tmp[0:j], tmp[j+1:]...)
+				}
+			}
+			if len(create_Arr[t]) == 0 {
+				delete(create_Arr, t)
 			}
 		}
-		for _, sql := range create_Arr {
-			if sql != "" {
-				delete(exist_Map, sql)
-			}
-		}
-		if len(exist_Map) == 0 {
+		if len(create_Arr) == 0 {
 			conlog(passlog("数据库正常\n"))
 			return true
 		} else {
@@ -1288,7 +1304,7 @@ func startTmpSrv(port int) {
 	} else {
 		conlog("管理服务页面启动成功\n")
 		showListening(port)
-		wait_Admin(10 * 60)
+		wait_Admin(adminWebExpire * 60)
 	}
 }
 func showListening(port int) {
@@ -1405,8 +1421,7 @@ func route_web(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 
-				html += `
-				<h3>修改密码</h3>
+				html += `<h3>修改密码</h3>
 <form action="" method="post" name="form1" onsubmit="return check();">
 	原密码：<input name="oldpass" type="password"><br>
 	新密码：<input name="newPass" type="password"><br>
