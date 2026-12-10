@@ -61,7 +61,7 @@ type Links struct {
 
 func main() {
 	programName = "mhySign"
-	programVersion = "0.1.10.20261209_1800"
+	programVersion = "0.1.11.20261210_1057"
 	programAuthor = "ysun"
 	conlog(passlog("程序启动") + "\n")
 	fmt.Println("  版本：" + programVersion)
@@ -325,8 +325,8 @@ func initUrls() {
 
 	var planet_global Links
 	planet_global.getRoleUrl="https://sg-public-api.hoyolab.com/binding/api/getUserGameRolesByLtoken?game_biz=hyg_global"
-	planet_global.checkSignUrl="https://sg-public-api.hoyolab.com/event/luna/hyg/info"
-	planet_global.signUrl="https://sg-public-api.hoyolab.com/event/luna/hyg/sign"
+	planet_global.checkSignUrl="https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/info"
+	planet_global.signUrl="https://sg-act-public-api.hoyolab.com/event/luna/hyg/os/sign"
 	planet_global.act_id="e202611201450041"
 	planet_global.signgame="hyg"
 	urls_global["星布谷地"] = planet_global
@@ -735,27 +735,26 @@ func signCheck(serverRegion int, game string, region string, game_uid string, co
 	if err != nil {
 		fmt.Println(err)
 		return fmt.Sprint(err)
-	} else {
-		if res.StatusCode == 200 {
-			retcode := readValueInString(res.Body, "retcode")
-			if retcode == "0" {
-				is_sign := readValueInString(res.Body, "is_sign")
-				if is_sign == "true" {
-					total_sign_day := readValueInString(res.Body, "total_sign_day")
-					return total_sign_day
-				} else {
-					return "0"
-				}
+	}
+	if res.StatusCode == 200 {
+		retcode := readValueInString(res.Body, "retcode")
+		if retcode == "0" {
+			is_sign := readValueInString(res.Body, "is_sign")
+			if is_sign == "true" {
+				total_sign_day := readValueInString(res.Body, "total_sign_day")
+				return total_sign_day
 			} else {
-				//fmt.Println("出错")
-				message := readValueInString(res.Body, "message")
-				fmt.Println(message)
-				return message
+				return "0"
 			}
 		} else {
-			fmt.Println("网络问题")
-			return "网络问题"
+			//fmt.Println("出错")
+			message := readValueInString(res.Body, "message")
+			fmt.Println(message)
+			return message
 		}
+	} else {
+		fmt.Println("网络问题")
+		return "网络问题"
 	}
 }
 func checkMHYCookie(region string, cookie string) bool {
