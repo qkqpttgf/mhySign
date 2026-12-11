@@ -42,4 +42,4 @@
 `/usr/bin/docker exec mhysign /app/mhySign admin`  
 #### 定时运行签到  
 在宿主机设置crontab，每天6点与18点23分开始（自己修改时间）  
-`23 6/18 * * * /usr/bin/docker exec mhysign /app/mhySign sign`  
+`23 6,18 * * * /usr/bin/docker exec mhysign /app/mhySign sign`  
